@@ -1,151 +1,279 @@
-class RouterElement extends HTMLElement {
-  static routerElements: RouterElement[] = [];
-
-  connectedCallback() {
-    RouterElement.routerElements.push(this);
-    RouterService.route(window.location.pathname);
-  }
-
-  disconnectedCallback() {
-    const routerElementIndex = RouterElement.routerElements.indexOf(this);
-    if (routerElementIndex !== -1) {
-      RouterElement.routerElements.splice(routerElementIndex, 1);
-    }
-  }
-}
-
-window.customElements.define("app-router", RouterElement);
+import { Component } from "./component.js";
+import { Lock } from "./lock.js";
 
 /**
  * A `ComponentRoute` provides a custom `Component` and an optional route guard.
  */
-export type ComponentRoute = {
+export interface ComponentRoute {
   component: CustomElementConstructor;
-  guard?: () => boolean;
-};
+  guard?: () => boolean | string;
+}
 
-export type ChildrenRoute = {
-  component?: CustomElementConstructor;
-  children: Route[];
-  guard?: () => boolean;
-};
+/**
+ * A `ChildrenRoute` provides a list of sub-routes alongside an optional custom `Component` and route guard.
+ */
+export type ChildrenRoute = Partial<ComponentRoute> & { children: Route[] };
 
 /**
  * A `RedirectRoute` provides a path of redirection.
  */
-export type RedirectRoute = {
+export interface RedirectRoute {
   redirectTo: string;
-};
+}
 
 /**
- * A `Route` consists of a path and either a `ComponentRoute` or a `RedirectRoute`.
+ * A `Route` consists of a path and either a `ComponentRoute`, a `ChildrenRoute`, or a `RedirectRoute`.
  */
 export type Route = { path: RegExp } & (
   ComponentRoute | ChildrenRoute | RedirectRoute
 );
 
 /**
- * Provided when initializing the `RouterService`.
- * The `RouterConfig` lists all application `Routes` and an optional custom `Component` to use if a path matches no `Route`.
- */
-export type RouterConfig = {
-  routes: Route[];
-  notFound?: CustomElementConstructor;
-};
-
-/**
- * The `RouterService` appends custom `Components` after the `app-router` element.
- * To use, initialize the service and place `<app-router></app-router>` in a template file.
+ * Before the Router can be used, Router initialization must be completed by calling the static `Router.init()` method.
+ * Additionally, before Router initialization can take place, Component initialization must be complete.
  *
- * The `RouterService` allows for manual entry of a url as well as using the `back` and `forward` buttons in a browser.
+ * The `Router` class links the current URL path to specific views by appending custom `Component` elements
+ * directly after `Router` elements.
  *
- * If a route guard fails (returns `false`), the notFound `Component` will not be used. It is up to the route guard to redirect the user.
+ * To use, place `<sapling-router></sapling-router>` in a template file or the `index.html` file.
+ * Multiple router elements can be used, but they must all exist one inside another in a single hierarchical line.
  */
-export class RouterService {
-  private static config?: RouterConfig;
-
-  private constructor() {}
+export class Router extends HTMLElement {
+  private static readonly ELEMENT_SELECTOR = "sapling-router";
+  private static routeLock = new Lock();
+  private static routers: Router[] = [];
+  private static routes?: Route[];
+  private static currentRoutes: Route[] = [];
+  private static routePathRegExp = new RegExp(
+    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]*)*$/
+  );
 
   /**
-   * Initializes the `RouterService` with a `RouterConfig`.
-   * @param config
+   * @returns A boolean that describes if Router initialization is complete.
    */
-  static init(config: RouterConfig) {
-    if (this.config) {
-      throw new Error("The RouterService can only be initialized once.");
-    }
-    this.config = config;
+  static isInitialized(): boolean {
+    return this.routes !== undefined;
   }
 
   /**
-   * Takes a path and searches for a `Route` that matches. Only the first match will be used.
-   * @param path The path to route towards. Also the path that will be inserted into the url.
+   * Initializes the Router with a list of `Route` objects.
+   * @param routes An array of `Route` objects.
+   * @throws If Router initialization is already complete or Component initialization is not complete.
+   */
+  static init(routes: Route[]) {
+    if (this.isInitialized()) {
+      throw new Error("Router initialization is already complete.");
+    }
+
+    if (!Component.isInitialized()) {
+      throw new Error(
+        "Complete Component initialization before Router initialization."
+      );
+    }
+
+    window.customElements.define(this.ELEMENT_SELECTOR, Router);
+
+    window.addEventListener("popstate", () => {
+      this.route(this.getWindowLocation().pathname, false);
+    });
+
+    this.routes = routes;
+  }
+
+  /**
+   * Takes a path and searches for a `Route` that matches.
+   * The corresponding `Components` will be inserted into the DOM where the `Router` elements are located.
+   *
+   * If successful, the browser's URL will be updated to match the path provided.
+   * @param path The path to route towards.
    * @param pushToHistory An option to not save the route to the browser's history.
+   * @throws If the `Router` has not been initialized or the provided path is invalid.
    */
-  static route(path: string, pushToHistory: boolean = true) {
-    if (RouterElement.routerElements.length === 0) {
-      throw new Error("No 'app-router' element detected.");
-    } else if (!this.config) {
-      throw new Error("The RouterService has not been initialized.");
-    }
-
-    this.routeWithRoutes(
-      path,
-      window.location.pathname,
-      this.config.routes,
-      pushToHistory
-    );
-  }
-
-  private static routeWithRoutes(
-    newPath: string,
-    currentPath: string,
-    routes: Route[],
+  static async route(
+    path: string,
     pushToHistory: boolean = true
-  ) {
-    let matchingComponent: CustomElementConstructor | undefined = undefined;
-    for (const route of routes) {
-      if (!route.path.test(newPath)) {
-        continue;
-      }
-
-      if ("component" in route) {
-        if (route.guard && !route.guard()) return;
-        matchingComponent = route.component;
-        break;
-      } else if ("redirectTo" in route) {
-        this.route(route.redirectTo);
-        return;
-      }
+  ): Promise<boolean> {
+    if (!this.isInitialized()) {
+      throw new Error("The Router has not been initialized.");
     }
 
-    if (!matchingComponent && this.config.notFound) {
-      matchingComponent = this.config.notFound;
+    if (!this.routePathRegExp.test(path)) {
+      throw new Error(
+        `Invalid route path detected. Make sure all route paths match this regex: ${this.routePathRegExp}.`
+      );
     }
 
-    if (!matchingComponent) return;
-    this.insert(matchingComponent);
+    const lock = await this.routeLock.acquire();
+    try {
+      const newRoutes: Route[] = [];
+      const routeResult = this.findNewRoutes(path, this.routes!, newRoutes);
 
-    if (!pushToHistory) return;
-    history.pushState({}, "", newPath);
+      if (typeof routeResult === "string") {
+        return this.route(routeResult);
+      }
+
+      if (routeResult) {
+        const commonRoutes = [];
+        for (
+          let i = 0;
+          i < this.currentRoutes.length &&
+          i < newRoutes.length &&
+          this.currentRoutes[i] === newRoutes[i];
+          ++i
+        ) {
+          commonRoutes.push(this.currentRoutes[i]);
+        }
+
+        const numCommonRoutesWithComponents =
+          this.getRoutesWithComponents(commonRoutes).length;
+        const nextRouteWithComponent: ComponentRoute | undefined =
+          this.getRoutesWithComponents(newRoutes.slice(commonRoutes.length))[0];
+
+        if (
+          nextRouteWithComponent &&
+          numCommonRoutesWithComponents + 1 <= this.routers.length
+        ) {
+          this.insert(
+            this.routers[numCommonRoutesWithComponents],
+            nextRouteWithComponent.component
+          );
+        }
+
+        this.currentRoutes = newRoutes;
+
+        if (pushToHistory) {
+          window.history.pushState({}, "", path);
+        }
+      }
+      return routeResult;
+    } finally {
+      lock.release();
+    }
   }
 
-  private static insert(
-    routerElement: RouterElement,
-    component: CustomElementConstructor
-  ) {
-    const sibling = routerElement.nextElementSibling;
-    if (sibling && window.customElements.get(sibling.localName)) {
+  private static findNewRoutes(
+    path: string,
+    availableRoutes: Route[],
+    newRoutes: Route[]
+  ): boolean | string {
+    let match: { route: Route; path: string } | undefined = undefined;
+    for (const route of availableRoutes) {
+      const execResult = route.path.exec(path);
+      if (!execResult) continue;
+
+      if ("guard" in route) {
+        const guardResult = route.guard!();
+        if (typeof guardResult === "string") {
+          return guardResult;
+        } else if (!guardResult) {
+          continue;
+        }
+      }
+
+      match = { route: route, path: execResult["0"] };
+      break;
+    }
+
+    if (!match) {
+      return path.length === 0 ? true : false;
+    }
+
+    if ("redirectTo" in match.route) {
+      return match.route.redirectTo;
+    }
+
+    newRoutes.push(match.route);
+
+    if ("children" in match.route) {
+      return this.findNewRoutes(
+        path.slice(match.path.length),
+        match.route.children,
+        newRoutes
+      );
+    }
+
+    return true;
+  }
+
+  private static insert(router: Router, component: CustomElementConstructor) {
+    const sibling = router.nextElementSibling;
+    if (
+      sibling !== null &&
+      sibling.localName !== this.ELEMENT_SELECTOR &&
+      window.customElements.get(sibling.localName) !== undefined
+    ) {
       sibling.remove();
     }
 
-    routerElement.parentNode?.insertBefore(
-      new component(),
-      routerElement.nextSibling
-    );
+    router.parentNode?.insertBefore(new component(), router.nextSibling);
+  }
+
+  private static isRouterLocationValid(router: Router): boolean {
+    if (this.routers.length === 0) return true;
+
+    let element: Element = router;
+    do {
+      const rootNode = element.getRootNode();
+      if (rootNode instanceof Document || !(rootNode instanceof ShadowRoot))
+        return false;
+      element = rootNode.host;
+    } while (!(element.previousElementSibling instanceof Router));
+
+    if (
+      this.routers[this.routers.length - 1] !== element.previousElementSibling
+    ) {
+      return false;
+    }
+
+    return true;
+  }
+
+  private static getRoutesWithComponents(routes: Route[]): ComponentRoute[] {
+    return routes.filter((route) => "component" in route) as ComponentRoute[];
+  }
+
+  private static getWindowLocation(): Location {
+    return window.location;
+  }
+
+  async connectedCallback() {
+    const lock = await Router.routeLock.acquire();
+    try {
+      if (!Router.isRouterLocationValid(this)) {
+        console.error(
+          "Invalid router location detected. Only one router can exist directly inside another router."
+        );
+        return;
+      }
+
+      Router.routers.push(this);
+
+      const currentRoutesWithComponents = Router.getRoutesWithComponents(
+        Router.currentRoutes
+      );
+
+      if (currentRoutesWithComponents.length >= Router.routers.length) {
+        Router.insert(
+          this,
+          currentRoutesWithComponents[Router.routers.length - 1].component
+        );
+      } else {
+        Router.route(Router.getWindowLocation().pathname);
+      }
+    } finally {
+      lock.release();
+    }
+  }
+
+  async disconnectedCallback() {
+    const lock = await Router.routeLock.acquire();
+    try {
+      const routerIndex = Router.routers.indexOf(this);
+      if (routerIndex >= 0) {
+        Router.routers.splice(routerIndex, 1);
+      }
+    } finally {
+      lock.release();
+    }
   }
 }
-
-window.addEventListener("popstate", () => {
-  RouterService.route(window.location.pathname, false);
-});

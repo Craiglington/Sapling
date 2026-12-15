@@ -1,303 +1,217 @@
-import { RouterService } from "/src/router.js";
+import { Router } from "/src/router.js";
 import { Component } from "/src/component.js";
 
-type File = { url: string; content: string };
-const templateOne: File = {
-  url: "/template-one.html",
-  content: "<h1>Hello one!</h1>"
-};
-const templateTwo: File = {
-  url: "/template-two.html",
-  content: "<h1>Hello two!</h1>"
-};
-const templateThree: File = {
-  url: "/template-three.html",
-  content: "<h1>Hello three!</h1>"
-};
-const globalStyleSheet: File = {
-  url: "/styles.css",
-  content: "p { font-weight: bold; }"
-};
-
-const mockFetch = async (input: RequestInfo | URL) => {
-  if (input === templateOne.url) {
-    return new Response(templateOne.content);
-  } else if (input === templateTwo.url) {
-    return new Response(templateTwo.content);
-  } else if (input === templateThree.url) {
-    return new Response(templateThree.content);
-  } else if (input === globalStyleSheet.url) {
-    return new Response(globalStyleSheet.content);
-  }
-
-  return new Response(null, {
-    status: 404,
-    statusText: "Not Found"
-  });
-};
-
-describe("Router", () => {
-  class ComponentOne extends Component {
-    constructor() {
-      super({
-        templateUrl: templateOne.url
-      });
-    }
-  }
-  window.customElements.define("component-one", ComponentOne);
-
-  class ComponentTwo extends Component {
-    constructor() {
-      super({
-        templateUrl: templateTwo.url
-      });
-    }
-  }
-  window.customElements.define("component-two", ComponentTwo);
-
-  class ComponentThree extends Component {
-    constructor() {
-      super({
-        templateUrl: templateThree.url
-      });
-    }
-  }
-  window.customElements.define("component-three", ComponentThree);
-
-  let router: HTMLElement | undefined = undefined;
-  let div: HTMLDivElement;
-
-  beforeAll(() => {
-    Component["savedTemplates"] = new Map();
-    Component["savedStyles"] = new Map();
-    spyOn(window, "fetch").and.callFake(mockFetch);
-    div = document.createElement("div");
-    div.hidden = true;
-    document.body.append(div);
-  });
+fdescribe("Router", () => {
+  let mockLocation: Partial<Location>;
 
   beforeEach(() => {
-    spyOn(history, "pushState");
-    router = document.createElement("app-router");
-    div.append(router);
-    RouterService["config"] = undefined;
+    mockLocation = {
+      pathname: "/test"
+    };
+
+    Router["routers"] = [];
+    Router["routes"] = undefined;
+    Router["currentRoutes"] = [];
+
+    spyOn(Component, "isInitialized").and.returnValue(true);
+    spyOn(window, "addEventListener");
+    spyOn(window.customElements, "define");
+    spyOn(window.customElements, "get").and.returnValue(HTMLDivElement);
+    spyOn(window.history, "pushState");
+    spyOn(Router as any, "getWindowLocation").and.returnValue(mockLocation);
   });
 
-  afterEach(() => {
-    router?.remove();
+  describe("isInitialized()", () => {
+    it("should not be automatically initialized", () => {
+      expect(Router.isInitialized()).toBeFalse();
+    });
+
+    it("should be initialized", () => {
+      Router.init([]);
+
+      expect(Router.isInitialized()).toBeTrue();
+    });
   });
 
-  it("should init the RouterService and redirect", () => {
-    const routeSpy = spyOn(RouterService, "route").and.callThrough();
-    const insertSpy = spyOn<typeof RouterService, any>(
-      RouterService,
-      "insert"
-    ).and.callThrough();
-    RouterService.init({
-      routes: [
+  describe("init()", () => {
+    it("should throw if already initialized", () => {
+      spyOn(Router, "isInitialized").and.returnValue(true);
+
+      expect(() => {
+        Router.init([]);
+      }).toThrowError("Router initialization is already complete.");
+      expect(Router.isInitialized).toHaveBeenCalledTimes(1);
+    });
+
+    it("should throw if Component initialization is not complete", () => {
+      (Component.isInitialized as jasmine.Spy).and.returnValue(false);
+
+      expect(() => {
+        Router.init([]);
+      }).toThrowError(
+        "Complete Component initialization before Router initialization."
+      );
+      expect(Component.isInitialized).toHaveBeenCalledTimes(1);
+    });
+
+    it("should define the custom router element", () => {
+      Router.init([]);
+
+      expect(window.customElements.define).toHaveBeenCalledOnceWith(
+        Router["ELEMENT_SELECTOR"],
+        Router
+      );
+    });
+
+    it("should listen to the popstate event and route when called", () => {
+      spyOn(Router, "route");
+
+      Router.init([]);
+
+      expect(window.addEventListener).toHaveBeenCalledTimes(1);
+
+      const mostRecentAddEventListenerCall = (
+        window.addEventListener as jasmine.Spy
+      ).calls.mostRecent();
+      expect(mostRecentAddEventListenerCall.args[0]).toBe("popstate");
+
+      mostRecentAddEventListenerCall.args[1]();
+
+      expect(Router.route).toHaveBeenCalledOnceWith(
+        mockLocation.pathname!,
+        false
+      );
+    });
+
+    it("should set the routes", () => {
+      Router.init([]);
+
+      expect(Router["routes"]).toEqual([]);
+    });
+  });
+
+  describe("route()", () => {
+    let oneComponentSpy: jasmine.Spy;
+    let twoComponentSpy: jasmine.Spy;
+    let threeComponentSpy: jasmine.Spy;
+
+    class OneComponent {
+      constructor() {
+        oneComponentSpy();
+      }
+    }
+    class TwoComponent {
+      constructor() {
+        twoComponentSpy();
+      }
+    }
+    class ThreeComponent {
+      constructor() {
+        threeComponentSpy();
+      }
+    }
+
+    let nextElementSiblingSpy: jasmine.Spy;
+    let nextSiblingSpy: jasmine.Spy;
+    function createMockRouter(): Router {
+      return {
+        get nextElementSibling() {
+          nextElementSiblingSpy();
+          return null;
+        },
+        get nextSibling() {
+          nextSiblingSpy();
+          return {};
+        },
+        parentNode: {
+          insertBefore: jasmine.createSpy()
+        }
+      } as unknown as Router;
+    }
+
+    beforeEach(() => {
+      spyOn(Router, "route").and.callThrough();
+
+      oneComponentSpy = jasmine.createSpy("OneComponent Constructor");
+      twoComponentSpy = jasmine.createSpy("TwoComponent Constructor");
+      threeComponentSpy = jasmine.createSpy("ThreeComponent Constructor");
+
+      nextElementSiblingSpy = jasmine.createSpy(
+        "MockRouter nextElementSibling"
+      );
+      nextSiblingSpy = jasmine.createSpy("MockRouter nextSibling");
+
+      Router.init([
         {
-          path: new RegExp(/^\/?$/),
-          redirectTo: "/one"
+          path: new RegExp(/^\/home/),
+          component: OneComponent as any
         },
         {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
+          path: new RegExp(/^\/test/),
+          component: OneComponent as any,
+          children: [
+            {
+              path: new RegExp(/^\/one/),
+              component: OneComponent as any,
+              children: [
+                {
+                  path: new RegExp(/^\/three$/),
+                  component: ThreeComponent as any
+                }
+              ]
+            }
+          ]
         },
+
+        // This route must remain last!
         {
-          path: new RegExp(/^\/two$/),
-          component: ComponentTwo
+          path: new RegExp(/^.*$/),
+          redirectTo: "/home"
         }
-      ]
+      ]);
     });
-    expect(routeSpy).toHaveBeenCalledTimes(2);
-    const args = routeSpy.calls.allArgs();
-    expect(args[0]).toEqual(["/"]);
-    expect(args[1]).toEqual(["/one"]);
-    expect(insertSpy).toHaveBeenCalledOnceWith(ComponentOne);
-    expect(history.pushState).toHaveBeenCalledTimes(1);
-    expect(
-      (history.pushState as jasmine.Spy<any>).calls.mostRecent().args[2]
-    ).toBe("/one");
-  });
 
-  it("should not allow multiple inits", () => {
-    expect(() => {
-      RouterService.init({
-        routes: []
-      });
-      RouterService.init({
-        routes: []
-      });
-    }).toThrow(new Error("The RouterService can only be initialized once."));
-  });
+    it("should throw if not initialized", async () => {
+      Router["routes"] = undefined;
 
-  it("should not allow routing if no 'app-router' element has been found", () => {
-    router?.remove();
-    const routeSpy = spyOn(RouterService, "route").and.callThrough();
-    expect(() => {
-      RouterService.init({
-        routes: []
-      });
-    }).toThrow(
-      new Error("The 'app-router' element has not been added to a template.")
-    );
-    expect(routeSpy).toHaveBeenCalledTimes(1);
-
-    expect(() => {
-      RouterService.route("/one");
-    }).toThrow(
-      new Error("The 'app-router' element has not been added to a template.")
-    );
-
-    expect(routeSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it("should not allow routing if RouterService has not been initialized", () => {
-    expect(() => {
-      RouterService.route("/one");
-    }).toThrow(new Error("The RouterService has not been initialized."));
-  });
-
-  it("should not insert with no match", () => {
-    const routeSpy = spyOn(RouterService, "route").and.callThrough();
-    const insertSpy = spyOn<typeof RouterService, any>(
-      RouterService,
-      "insert"
-    ).and.callThrough();
-    RouterService.init({
-      routes: [
-        {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
-        },
-        {
-          path: new RegExp(/^\/two$/),
-          component: ComponentTwo
-        }
-      ]
+      await expectAsync(Router.route("/test")).toBeRejectedWithError(
+        "The Router has not been initialized."
+      );
     });
-    expect(routeSpy).toHaveBeenCalledTimes(1);
-    expect(insertSpy).toHaveBeenCalledTimes(0);
-    expect(history.pushState).toHaveBeenCalledTimes(0);
-  });
 
-  it("should insert notFound component with no match", () => {
-    const routeSpy = spyOn(RouterService, "route").and.callThrough();
-    const insertSpy = spyOn<typeof RouterService, any>(
-      RouterService,
-      "insert"
-    ).and.callThrough();
-    RouterService.init({
-      routes: [
-        {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
-        }
-      ],
-      notFound: ComponentThree
+    it("should throw if the route contains an invalid character", async () => {
+      await expectAsync(Router.route("/te$t")).toBeRejectedWithError(
+        "Invalid route path detected. Make sure all route paths match this regex: /^(\\/(?!\\/)[a-zA-Z0-9\\-\\.\\_\\~]*)*$/."
+      );
     });
-    expect(routeSpy).toHaveBeenCalledTimes(1);
-    const args = routeSpy.calls.allArgs();
-    expect(args[0]).toEqual(["/"]);
-    expect(insertSpy).toHaveBeenCalledOnceWith(ComponentThree);
-    expect(history.pushState).toHaveBeenCalledTimes(1);
-    expect(
-      (history.pushState as jasmine.Spy<any>).calls.mostRecent().args[2]
-    ).toBe("/");
-  });
 
-  it("should insert correct component with match", () => {
-    const routeSpy = spyOn(RouterService, "route").and.callThrough();
-    const insertSpy = spyOn<typeof RouterService, any>(
-      RouterService,
-      "insert"
-    ).and.callThrough();
-    RouterService.init({
-      routes: [
-        {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
-        },
-        {
-          path: new RegExp(/^\/two$/),
-          component: ComponentTwo
-        }
-      ]
+    it("should throw if the route begins with two slashes", async () => {
+      await expectAsync(Router.route("//test")).toBeRejected();
     });
-    RouterService.route("/two");
-    expect(routeSpy).toHaveBeenCalledTimes(2);
-    const args = routeSpy.calls.allArgs();
-    expect(args[0]).toEqual(["/"]);
-    expect(args[1]).toEqual(["/two"]);
-    expect(insertSpy).toHaveBeenCalledOnceWith(ComponentTwo);
-    expect(history.pushState).toHaveBeenCalledTimes(1);
-    expect(
-      (history.pushState as jasmine.Spy<any>).calls.mostRecent().args[2]
-    ).toBe("/two");
-  });
 
-  it("should not insert with match and guard fail", () => {
-    const insertSpy = spyOn<typeof RouterService, any>(
-      RouterService,
-      "insert"
-    ).and.callThrough();
-    RouterService.init({
-      routes: [
-        {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
-        },
-        {
-          path: new RegExp(/^\/two$/),
-          component: ComponentTwo,
-          guard: () => false
-        }
-      ]
+    it("should throw if the route contains two consecutive slashes", async () => {
+      await expectAsync(Router.route("/test/one//three/four")).toBeRejected();
     });
-    RouterService.route("/two");
-    expect(insertSpy).toHaveBeenCalledTimes(0);
-  });
 
-  it("should insert with match and guard success", () => {
-    const insertSpy = spyOn<typeof RouterService, any>(
-      RouterService,
-      "insert"
-    ).and.callThrough();
-    RouterService.init({
-      routes: [
-        {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
-        },
-        {
-          path: new RegExp(/^\/two$/),
-          component: ComponentTwo,
-          guard: () => true
-        }
-      ]
-    });
-    RouterService.route("/two");
-    expect(insertSpy).toHaveBeenCalledOnceWith(ComponentTwo);
-  });
+    it("should redirect to a home path for all unmatched routes", async () => {
+      const mockRouter = createMockRouter();
+      Router["routers"].push(mockRouter);
 
-  it("should call route on popstate event", () => {
-    RouterService.init({
-      routes: [
-        {
-          path: new RegExp(/^\/one$/),
-          component: ComponentOne
-        },
-        {
-          path: new RegExp(/^\/two$/),
-          component: ComponentTwo
-        }
-      ]
+      await expectAsync(Router.route("/unknown")).toBeResolvedTo(true);
+
+      expect(Router.route).toHaveBeenCalledTimes(2);
+      expect(Router.route).toHaveBeenCalledWith("/unknown");
+      expect(Router.route).toHaveBeenCalledWith("/home");
+      expect(mockRouter.parentNode!.insertBefore).toHaveBeenCalledOnceWith(
+        jasmine.any(OneComponent),
+        mockRouter.nextSibling
+      );
+      expect(oneComponentSpy).toHaveBeenCalled();
+      expect(window.history.pushState).toHaveBeenCalledOnceWith(
+        {},
+        "",
+        "/home"
+      );
     });
-    const routeSpy = spyOn(RouterService, "route").and.callThrough();
-    window.dispatchEvent(new Event("popstate"));
-    expect(routeSpy).toHaveBeenCalledTimes(1);
-    const args = routeSpy.calls.allArgs();
-    expect(args[0]).toEqual(["/", false]);
-    expect(history.pushState).toHaveBeenCalledTimes(0);
   });
 });
