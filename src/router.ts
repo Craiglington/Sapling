@@ -43,9 +43,10 @@ export class Router extends HTMLElement {
   private static routeLock = new Lock();
   private static routers: Router[] = [];
   private static routes?: Route[];
+  private static notFoundRoute?: string | CustomElementConstructor;
   private static currentRoutes: Route[] = [];
   private static routePathRegExp = new RegExp(
-    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]*)*$/
+    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]+)*$/
   );
 
   /**
@@ -60,7 +61,10 @@ export class Router extends HTMLElement {
    * @param routes An array of `Route` objects.
    * @throws If Router initialization is already complete or Component initialization is not complete.
    */
-  static init(routes: Route[]) {
+  static init(
+    routes: Route[],
+    notFoundRoute?: string | CustomElementConstructor
+  ) {
     if (this.isInitialized()) {
       throw new Error("Router initialization is already complete.");
     }
@@ -69,6 +73,18 @@ export class Router extends HTMLElement {
       throw new Error(
         "Complete Component initialization before Router initialization."
       );
+    }
+
+    if (notFoundRoute !== undefined) {
+      if (
+        typeof notFoundRoute === "string" &&
+        !this.isValidRoutePath(notFoundRoute)
+      ) {
+        throw new Error(
+          `Invalid route path detected. Make sure the not-found route path matches this regex: ${this.routePathRegExp}.`
+        );
+      }
+      this.notFoundRoute = notFoundRoute;
     }
 
     window.customElements.define(this.ELEMENT_SELECTOR, Router);
@@ -97,7 +113,7 @@ export class Router extends HTMLElement {
       throw new Error("The Router has not been initialized.");
     }
 
-    if (!this.routePathRegExp.test(path)) {
+    if (!this.isValidRoutePath(path)) {
       throw new Error(
         `Invalid route path detected. Make sure all route paths match this regex: ${this.routePathRegExp}.`
       );
@@ -144,6 +160,11 @@ export class Router extends HTMLElement {
         if (pushToHistory) {
           window.history.pushState({}, "", path);
         }
+      } else if (typeof this.notFoundRoute === "string") {
+        return this.route(this.notFoundRoute);
+      } else if (this.notFoundRoute !== undefined && this.routers.length >= 1) {
+        this.currentRoutes = [];
+        this.insert(this.routers[0], this.notFoundRoute);
       }
       return routeResult;
     } finally {
@@ -156,7 +177,7 @@ export class Router extends HTMLElement {
     availableRoutes: Route[],
     newRoutes: Route[]
   ): boolean | string {
-    let match: { route: Route; path: string } | undefined = undefined;
+    let matchedRoute: { route: Route; path: string } | undefined = undefined;
     for (const route of availableRoutes) {
       const execResult = route.path.exec(path);
       if (!execResult) continue;
@@ -170,24 +191,26 @@ export class Router extends HTMLElement {
         }
       }
 
-      match = { route: route, path: execResult["0"] };
+      matchedRoute = { route: route, path: execResult["0"] };
       break;
     }
 
-    if (!match) {
-      return path.length === 0 ? true : false;
+    if (!matchedRoute) {
+      return availableRoutes !== this.routes && path.length === 0
+        ? true
+        : false;
     }
 
-    if ("redirectTo" in match.route) {
-      return match.route.redirectTo;
+    if ("redirectTo" in matchedRoute.route) {
+      return matchedRoute.route.redirectTo;
     }
 
-    newRoutes.push(match.route);
+    newRoutes.push(matchedRoute.route);
 
-    if ("children" in match.route) {
+    if ("children" in matchedRoute.route) {
       return this.findNewRoutes(
-        path.slice(match.path.length),
-        match.route.children,
+        path.slice(matchedRoute.path.length),
+        matchedRoute.route.children,
         newRoutes
       );
     }
@@ -208,7 +231,11 @@ export class Router extends HTMLElement {
     router.parentNode?.insertBefore(new component(), router.nextSibling);
   }
 
-  private static isRouterLocationValid(router: Router): boolean {
+  private static isValidRoutePath(path: string) {
+    return this.routePathRegExp.test(path);
+  }
+
+  private static isValidRouterLocation(router: Router): boolean {
     if (this.routers.length === 0) return true;
 
     let element: Element = router;
@@ -219,13 +246,9 @@ export class Router extends HTMLElement {
       element = rootNode.host;
     } while (!(element.previousElementSibling instanceof Router));
 
-    if (
-      this.routers[this.routers.length - 1] !== element.previousElementSibling
-    ) {
-      return false;
-    }
-
-    return true;
+    return (
+      this.routers[this.routers.length - 1] === element.previousElementSibling
+    );
   }
 
   private static getRoutesWithComponents(routes: Route[]): ComponentRoute[] {
@@ -239,7 +262,7 @@ export class Router extends HTMLElement {
   async connectedCallback() {
     const lock = await Router.routeLock.acquire();
     try {
-      if (!Router.isRouterLocationValid(this)) {
+      if (!Router.isValidRouterLocation(this)) {
         console.error(
           "Invalid router location detected. Only one router can exist directly inside another router."
         );
