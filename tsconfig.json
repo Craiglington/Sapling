@@ -1,22 +1,26 @@
 {
+  "compileOnSave": false,
   "compilerOptions": {
-    "module": "esnext",
+    "module": "nodenext",
     "target": "esnext",
-    "moduleResolution": "bundler",
+    "moduleResolution": "nodenext",
     "noImplicitAny": true,
     "removeComments": false,
     "preserveConstEnums": true,
     "allowSyntheticDefaultImports": true,
     "strict": true,
     "declaration": true,
-    "outDir": "src/dist"
+    "declarationMap": true,
+    "isolatedModules": true,
+    "esModuleInterop": true
   },
-  "include": ["src"],
-  "exclude": ["src/dist"],
-  "watchOptions": {
-    "watchFile": "useFsEvents",
-    "watchDirectory": "useFsEvents",
-    "fallbackPolling": "dynamicPriority",
-    "synchronousWatchDirectory": true
-  }
+  "files": [],
+  "references": [
+    {
+      "path": "./tsconfig.app.json"
+    },
+    {
+      "path": "./tsconfig.spec.json"
+    }
+  ]
 }
