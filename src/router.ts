@@ -59,6 +59,7 @@ export class Router extends HTMLElement {
   /**
    * Initializes the Router with a list of `Route` objects.
    * @param routes An array of `Route` objects.
+   * @param notFoundRoute A route used when no other routes match. Either a path or a component.
    * @throws If Router initialization is already complete or Component initialization is not complete.
    */
   static init(
