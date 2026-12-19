@@ -46,7 +46,7 @@ export class Router extends HTMLElement {
   private static notFoundRoute?: string | CustomElementConstructor;
   private static currentRoutes: Route[] = [];
   private static routePathRegExp = new RegExp(
-    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]+)*$/
+    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]*)*$/
   );
 
   /**

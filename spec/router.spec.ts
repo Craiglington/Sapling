@@ -65,7 +65,7 @@ describe("Router", () => {
       expect(() => {
         Router.init([], "/te$t");
       }).toThrowError(
-        "Invalid route path detected. Make sure the not-found route path matches this regex: /^(\\/(?!\\/)[a-zA-Z0-9\\-\\.\\_\\~]+)*$/."
+        "Invalid route path detected. Make sure the not-found route path matches this regex: /^(\\/(?!\\/)[a-zA-Z0-9\\-\\.\\_\\~]*)*$/."
       );
     });
 
@@ -169,13 +169,8 @@ describe("Router", () => {
     it("should throw if the route contains an invalid character", async () => {
       Router.init([]);
       await expectAsync(Router.route("/te$t")).toBeRejectedWithError(
-        "Invalid route path detected. Make sure all route paths match this regex: /^(\\/(?!\\/)[a-zA-Z0-9\\-\\.\\_\\~]+)*$/."
+        "Invalid route path detected. Make sure all route paths match this regex: /^(\\/(?!\\/)[a-zA-Z0-9\\-\\.\\_\\~]*)*$/."
       );
-    });
-
-    it("should throw if the route is only a slash", async () => {
-      Router.init([]);
-      await expectAsync(Router.route("/")).toBeRejected();
     });
 
     it("should throw if the route begins with two consecutive slashes", async () => {
