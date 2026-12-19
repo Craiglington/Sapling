@@ -1,7 +1,0 @@
-src/*
-!src/dist
-spec/*
-!spec/dist
-tsconfig.json
-tsconfig.app.json
-tsconfig.spec.json

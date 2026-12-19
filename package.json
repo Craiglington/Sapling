@@ -7,7 +7,7 @@
   "scripts": {
     "start": "npx tsc --build --watch",
     "build": "npx tsc --build",
-    "clean": "npx tsc --build --clean", 
+    "clean": "npx tsc --build --clean",
     "test": "npm run build && npx jasmine-browser-runner runSpecs",
     "test:serve": "npm run build && npx jasmine-browser-runner serve",
     "release": "npm run build && npm publish --access public",
@@ -17,6 +17,12 @@
     "lint:fix": "npx eslint . --fix",
     "prepare": "husky"
   },
+  "files": [
+    "src/dist",
+    "!src/dist/*.tsbuildinfo",
+    "spec/dist",
+    "!spec/dist/*.tsbuildinfo"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Craiglington/sapling.git"
