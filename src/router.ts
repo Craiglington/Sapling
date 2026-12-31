@@ -7,6 +7,7 @@ import { Lock } from "./lock.js";
 export interface ComponentRoute {
   component: CustomElementConstructor;
   guard?: () => boolean | string;
+  data?: Record<string, unknown>;
 }
 
 /**
@@ -28,6 +29,8 @@ export type Route = { path: RegExp } & (
   ComponentRoute | ChildrenRoute | RedirectRoute
 );
 
+export type NotFoundRoute = string | Omit<ComponentRoute, "guard">;
+
 /**
  * Before the Router can be used, Router initialization must be completed by calling the static `Router.init()` method.
  * Additionally, before Router initialization can take place, Component initialization must be complete.
@@ -43,10 +46,10 @@ export class Router extends HTMLElement {
   private static routeLock = new Lock();
   private static routers: Router[] = [];
   private static routes?: Route[];
-  private static notFoundRoute?: string | CustomElementConstructor;
+  private static notFoundRoute?: NotFoundRoute;
   private static currentRoutes: Route[] = [];
   private static routePathRegExp = new RegExp(
-    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]*)*$/
+    /^(\/(?!\/)[a-zA-Z0-9\-\.\_\~]*)+$/
   );
 
   /**
@@ -62,10 +65,7 @@ export class Router extends HTMLElement {
    * @param notFoundRoute A route used when no other routes match. Either a path or a component.
    * @throws If Router initialization is already complete or Component initialization is not complete.
    */
-  static init(
-    routes: Route[],
-    notFoundRoute?: string | CustomElementConstructor
-  ) {
+  static init(routes: Route[], notFoundRoute?: NotFoundRoute) {
     if (this.isInitialized()) {
       throw new Error("Router initialization is already complete.");
     }
@@ -76,17 +76,15 @@ export class Router extends HTMLElement {
       );
     }
 
-    if (notFoundRoute !== undefined) {
-      if (
-        typeof notFoundRoute === "string" &&
-        !this.isValidRoutePath(notFoundRoute)
-      ) {
-        throw new Error(
-          `Invalid route path detected. Make sure the not-found route path matches this regex: ${this.routePathRegExp}.`
-        );
-      }
-      this.notFoundRoute = notFoundRoute;
+    if (
+      typeof notFoundRoute === "string" &&
+      !this.isValidRoutePath(notFoundRoute)
+    ) {
+      throw new Error(
+        `Invalid route path detected. Make sure the not-found route path matches this regex: ${this.routePathRegExp}.`
+      );
     }
+    this.notFoundRoute = notFoundRoute;
 
     window.customElements.define(this.ELEMENT_SELECTOR, Router);
 
@@ -152,7 +150,8 @@ export class Router extends HTMLElement {
         ) {
           this.insert(
             this.routers[numCommonRoutesWithComponents],
-            nextRouteWithComponent.component
+            nextRouteWithComponent.component,
+            nextRouteWithComponent.data
           );
         }
 
@@ -165,7 +164,11 @@ export class Router extends HTMLElement {
         return this.route(this.notFoundRoute);
       } else if (this.notFoundRoute !== undefined && this.routers.length >= 1) {
         this.currentRoutes = [];
-        this.insert(this.routers[0], this.notFoundRoute);
+        this.insert(
+          this.routers[0],
+          this.notFoundRoute.component,
+          this.notFoundRoute.data
+        );
       }
       return routeResult;
     } finally {
@@ -219,7 +222,11 @@ export class Router extends HTMLElement {
     return true;
   }
 
-  private static insert(router: Router, component: CustomElementConstructor) {
+  private static insert(
+    router: Router,
+    component: CustomElementConstructor,
+    data?: Record<string, unknown>
+  ) {
     const sibling = router.nextElementSibling;
     if (
       sibling !== null &&
@@ -229,7 +236,7 @@ export class Router extends HTMLElement {
       sibling.remove();
     }
 
-    router.parentNode?.insertBefore(new component(), router.nextSibling);
+    router.parentNode?.insertBefore(new component(data), router.nextSibling);
   }
 
   private static isValidRoutePath(path: string) {
@@ -277,12 +284,10 @@ export class Router extends HTMLElement {
       );
 
       if (currentRoutesWithComponents.length >= Router.routers.length) {
-        Router.insert(
-          this,
-          currentRoutesWithComponents[Router.routers.length - 1].component
-        );
+        const route = currentRoutesWithComponents[Router.routers.length - 1];
+        Router.insert(this, route.component, route.data);
       } else {
-        Router.route(Router.getWindowLocation().pathname);
+        Router.route(Router.getWindowLocation().pathname, false);
       }
     } finally {
       lock.release();
